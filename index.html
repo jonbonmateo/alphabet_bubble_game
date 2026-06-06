@@ -1,0 +1,1951 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+<title>🫧 Alphabet Bubble Pop</title>
+<script type="importmap">
+{
+  "imports": {
+    "three":           "https://unpkg.com/three@0.160.0/build/three.module.js",
+    "three/addons/":   "https://unpkg.com/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+<style>
+  :root { --bg1:#6ec6ff; --bg2:#a98bff; --bg3:#ff9ad5; }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  /* HTML `hidden` attribute must beat our explicit `display: grid` rules
+     on #grid and #grid-fruits, otherwise both views render at once. */
+  [hidden] { display: none !important; }
+
+  html, body { height: 100%; }
+
+  body {
+    font-family: "Comic Sans MS", "Chalkboard SE", "Comic Neue", "Trebuchet MS", system-ui, sans-serif;
+    background: linear-gradient(160deg, var(--bg1), var(--bg2) 55%, var(--bg3));
+    min-height: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    overflow-x: hidden;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  /* ---- decorative drifting background bubbles ---- */
+  .bg-bubble {
+    position: fixed;
+    border-radius: 50%;
+    background: radial-gradient(circle at 35% 30%, rgba(255,255,255,.55), rgba(255,255,255,.04) 60%);
+    border: 1px solid rgba(255,255,255,.3);
+    pointer-events: none;
+    animation: drift linear infinite;
+    z-index: 0;
+  }
+  @keyframes drift {
+    from { transform: translateY(110vh) scale(1); }
+    to   { transform: translateY(-30vh) scale(1.15); }
+  }
+
+  header {
+    text-align: center;
+    margin: 22px 16px 6px;
+    z-index: 1;
+  }
+  h1 {
+    font-size: clamp(26px, 5vw, 46px);
+    color: #fff;
+    text-shadow: 0 3px 0 rgba(0,0,0,.18), 0 0 16px rgba(255,255,255,.5);
+    letter-spacing: 1px;
+  }
+  .hint {
+    margin-top: 6px;
+    font-size: clamp(13px, 2.4vw, 18px);
+    color: #fff;
+    background: rgba(0,0,0,.18);
+    display: inline-block;
+    padding: 6px 14px;
+    border-radius: 999px;
+  }
+  .hint b { color: #ffe46b; }
+
+  /* ---- the A-Z grid ---- */
+  #grid {
+    width: 100%;
+    max-width: 1080px;
+    margin: 14px auto 40px;
+    padding: 0 16px;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(108px, 1fr));
+    gap: 16px;
+    z-index: 1;
+  }
+
+  .cell {
+    aspect-ratio: 1 / 1;
+    animation: bob 4.5s ease-in-out infinite;
+  }
+  @keyframes bob {
+    0%, 100% { transform: translateY(0); }
+    50%      { transform: translateY(-9px); }
+  }
+
+  .bubble {
+    width: 100%;
+    height: 100%;
+    border: none;
+    border-radius: 50%;
+    cursor: pointer;
+    position: relative;
+    display: grid;
+    place-items: center;
+    font-family: inherit;
+    transition: transform .28s ease;
+    background:
+      radial-gradient(circle at 32% 26%, rgba(255,255,255,.95), rgba(255,255,255,0) 42%),
+      radial-gradient(circle at 68% 74%, hsla(var(--hue),95%,72%,.62), hsla(var(--hue),90%,55%,.32) 72%);
+    box-shadow:
+      inset 0 0 22px rgba(255,255,255,.55),
+      inset -6px -10px 22px hsla(var(--hue),80%,45%,.35),
+      0 8px 16px rgba(0,0,0,.18);
+    border: 2px solid rgba(255,255,255,.6);
+  }
+  .bubble:hover  { transform: scale(1.08); }
+  .bubble:active { transform: scale(.96); }
+
+  .bubble .emoji {
+    font-size: clamp(32px, 5.6vw, 54px);
+    line-height: 1;
+    filter: drop-shadow(0 3px 4px rgba(0,0,0,.25));
+    /* margin-bottom (instead of transform) lifts the emoji to make room
+       for the letter tag, while leaving `transform` free for per-object animations */
+    margin-bottom: 26px;
+    will-change: transform;
+  }
+  .bubble .tag {
+    position: absolute;
+    bottom: 9%;
+    background: #fff;
+    color: hsl(var(--hue), 75%, 42%);
+    font-weight: 900;
+    font-size: clamp(22px, 4.4vw, 34px);
+    line-height: 1;
+    padding: 5px 14px;
+    border-radius: 999px;
+    box-shadow: 0 2px 6px rgba(0,0,0,.25);
+  }
+
+  /* growing -> popping -> reforming states */
+  .bubble.growing  { transform: scale(1.9); z-index: 60;
+                     transition: transform .6s cubic-bezier(.34,1.25,.64,1); }
+  .bubble.popping  { transform: scale(2.6); opacity: 0; z-index: 60;
+                     transition: transform .15s ease-out, opacity .15s ease-out; }
+  .bubble.reforming { animation: reform .6s ease-out; }
+  @keyframes reform {
+    0%   { transform: scale(0);    opacity: 0; }
+    60%  { transform: scale(1.12); opacity: 1; }
+    100% { transform: scale(1); }
+  }
+
+  /* ---- per-object animations: frog jumps, pizza spins, etc. ----
+     --amp scales the motion magnitude. The small grid bubble uses 1;
+     the big center reveal uses 2.5 so the motion stays proportional. */
+  .bubble .emoji { --amp: 1; }
+
+  @keyframes anim-jump {
+    0%, 100% { transform: translateY(0) scale(1); }
+    30%      { transform: translateY(calc(-48px * var(--amp, 1))) scaleY(1.1) scaleX(0.92); }
+    55%      { transform: translateY(calc(-22px * var(--amp, 1))); }
+    72%      { transform: translateY(calc(4px   * var(--amp, 1))) scaleY(0.82) scaleX(1.12); }
+    88%      { transform: translateY(calc(-8px  * var(--amp, 1))); }
+  }
+  @keyframes anim-spin {
+    from { transform: rotate(0deg); }
+    to   { transform: rotate(720deg); }
+  }
+  @keyframes anim-wobble {
+    0%, 100% { transform: rotate(0deg); }
+    20%      { transform: rotate(-20deg); }
+    45%      { transform: rotate(18deg); }
+    65%      { transform: rotate(-12deg); }
+    85%      { transform: rotate(8deg); }
+  }
+  @keyframes anim-sway {
+    0%, 100% { transform: translateX(0) rotate(0); }
+    25%      { transform: translateX(calc(-13px * var(--amp, 1))) rotate(-9deg); }
+    75%      { transform: translateX(calc(13px  * var(--amp, 1))) rotate(9deg); }
+  }
+  @keyframes anim-stomp {
+    0%, 100% { transform: translateY(0) scale(1); }
+    20%      { transform: translateY(calc(-24px * var(--amp, 1))) scale(1.08, 0.92); }
+    50%      { transform: translateY(calc(10px  * var(--amp, 1))) scale(1.25, 0.78); }
+    75%      { transform: translateY(calc(-6px  * var(--amp, 1))); }
+  }
+  @keyframes anim-pounce {
+    0%, 100% { transform: translate(0, 0) scale(1) rotate(0); }
+    35%      { transform: translate(calc(18px * var(--amp, 1)), calc(-18px * var(--amp, 1))) scale(1.2) rotate(10deg); }
+    70%      { transform: translate(calc(-8px * var(--amp, 1)), calc(2px   * var(--amp, 1))) scale(1.05) rotate(-5deg); }
+  }
+  @keyframes anim-flash {
+    0%, 100% { opacity: 1;   transform: scale(1); }
+    25%, 75% { opacity: 0.2; transform: scale(0.92); }
+    50%      { opacity: 1;   transform: scale(1.2); }
+  }
+  @keyframes anim-roll {
+    from { transform: translateX(calc(-28px * var(--amp, 1))) rotate(-280deg); }
+    to   { transform: translateX(calc(28px  * var(--amp, 1))) rotate(280deg); }
+  }
+  @keyframes anim-fly {
+    0%   { transform: translate(0, 0) rotate(0); }
+    40%  { transform: translate(calc(-14px * var(--amp, 1)), calc(-28px * var(--amp, 1))) rotate(-15deg); }
+    70%  { transform: translate(calc(14px  * var(--amp, 1)), calc(-32px * var(--amp, 1))) rotate(15deg); }
+    100% { transform: translate(0, 0) rotate(0); }
+  }
+  @keyframes anim-yoyo {
+    0%, 100% { transform: translateY(0); }
+    50%      { transform: translateY(calc(40px * var(--amp, 1))); }
+  }
+
+  /* small bubble version — runs once while the bubble is growing */
+  .emoji.anim-jump   { animation: anim-jump   .6s ease-out; }
+  .emoji.anim-spin   { animation: anim-spin   .6s ease-in-out; }
+  .emoji.anim-wobble { animation: anim-wobble .6s ease-in-out; }
+  .emoji.anim-sway   { animation: anim-sway   .6s ease-in-out; }
+  .emoji.anim-stomp  { animation: anim-stomp  .6s ease-out; }
+  .emoji.anim-pounce { animation: anim-pounce .6s ease-out; }
+  .emoji.anim-flash  { animation: anim-flash  .6s ease-in-out; }
+  .emoji.anim-roll   { animation: anim-roll   .6s ease-in-out; }
+  .emoji.anim-fly    { animation: anim-fly    .6s ease-out; }
+  .emoji.anim-yoyo   { animation: anim-yoyo   .6s ease-in-out; }
+
+  /* ---- realistic per-movement keyframes (used by .person + bubble icons) ---- */
+
+  /* hands meet (squish), then part (stretch), repeating quickly */
+  @keyframes anim-clap {
+    0%, 100% { transform: scaleX(1)    scaleY(1); }
+    25%      { transform: scaleX(.70)  scaleY(1.12); }
+    50%      { transform: scaleX(1.12) scaleY(.94); }
+    75%      { transform: scaleX(.70)  scaleY(1.12); }
+  }
+  /* runner bounces quickly with a forward lean */
+  @keyframes anim-run {
+    0%, 100% { transform: translateY(0) rotate(-4deg); }
+    25%      { transform: translateY(calc(-14px * var(--amp,1))) rotate(-7deg); }
+    50%      { transform: translateY(0) rotate(-3deg); }
+    75%      { transform: translateY(calc(-12px * var(--amp,1))) rotate(-1deg); }
+  }
+  /* slower, gentler bob with a small side sway */
+  @keyframes anim-walk {
+    0%, 100% { transform: translateY(0) rotate(0); }
+    25%      { transform: translateY(calc(-6px * var(--amp,1))) rotate(-2deg); }
+    50%      { transform: translateY(0) rotate(0); }
+    75%      { transform: translateY(calc(-6px * var(--amp,1))) rotate(2deg); }
+  }
+  /* swimmer rocks side-to-side with a wave-y rise/fall, like strokes */
+  @keyframes anim-swim {
+    0%, 100% { transform: translateX(0) translateY(0) rotate(0); }
+    25%      { transform: translateX(calc(10px * var(--amp,1))) translateY(calc(-5px * var(--amp,1))) rotate(8deg); }
+    50%      { transform: translateX(0) translateY(0) rotate(0); }
+    75%      { transform: translateX(calc(-10px * var(--amp,1))) translateY(calc(-5px * var(--amp,1))) rotate(-8deg); }
+  }
+  /* a real jump: crouch, leap up high, hang, land with squash */
+  @keyframes anim-leap {
+    0%, 100% { transform: translateY(0) scaleY(1) scaleX(1); }
+    14%      { transform: translateY(calc(8px * var(--amp,1))) scaleY(.82) scaleX(1.12); }   /* crouch */
+    42%      { transform: translateY(calc(-72px * var(--amp,1))) scaleY(1.12) scaleX(.92) rotate(6deg); }
+    58%      { transform: translateY(calc(-72px * var(--amp,1))) scaleY(1.12) scaleX(.92) rotate(-6deg); }
+    82%      { transform: translateY(calc(8px * var(--amp,1))) scaleY(.78) scaleX(1.16); }   /* land */
+  }
+  /* dancer twists side to side with a little bounce */
+  @keyframes anim-dance {
+    0%, 100% { transform: rotate(0) translate(0, 0); }
+    20%      { transform: rotate(-14deg) translate(calc(-6px * var(--amp,1)), calc(-3px * var(--amp,1))); }
+    50%      { transform: rotate(0)      translate(0, calc(-7px * var(--amp,1))); }
+    80%      { transform: rotate(14deg)  translate(calc(6px * var(--amp,1)),  calc(-3px * var(--amp,1))); }
+  }
+  /* cyclist bobs subtly in the pedaling rhythm with a forward tilt */
+  @keyframes anim-bike {
+    0%, 100% { transform: translateY(0) rotate(-3deg); }
+    50%      { transform: translateY(calc(-4px * var(--amp,1))) rotate(-3deg); }
+  }
+  /* weightlifter: squat down, push up, hold, return */
+  @keyframes anim-lift {
+    0%, 100% { transform: translateY(0) scaleY(1) scaleX(1); }
+    28%      { transform: translateY(calc(10px * var(--amp,1))) scaleY(.82) scaleX(1.08); }  /* squat */
+    58%      { transform: translateY(calc(-10px * var(--amp,1))) scaleY(1.06) scaleX(.96); } /* press up */
+    80%      { transform: translateY(calc(-4px * var(--amp,1))) scaleY(1.02); }              /* hold */
+  }
+  /* climber: alternating upward reaches with side sway */
+  @keyframes anim-climb {
+    0%, 100% { transform: translate(0, 0) rotate(0); }
+    25%      { transform: translate(calc(-4px * var(--amp,1)), calc(-16px * var(--amp,1))) rotate(-4deg); }
+    50%      { transform: translate(0, calc(-6px * var(--amp,1))) rotate(0); }
+    75%      { transform: translate(calc(4px * var(--amp,1)),  calc(-16px * var(--amp,1))) rotate(4deg); }
+  }
+  /* meditation: slow, calm breathing rise and fall */
+  @keyframes anim-meditate {
+    0%, 100% { transform: scale(1)    translateY(0); }
+    50%      { transform: scale(1.06) translateY(calc(-3px * var(--amp,1))); }
+  }
+
+  /* one-shot versions for the icon inside the bubble while it grows */
+  .emoji.anim-clap     { animation: anim-clap     .32s ease-in-out 2; }
+  .emoji.anim-run      { animation: anim-run      .3s  linear      2; }
+  .emoji.anim-walk     { animation: anim-walk     .6s  ease-in-out; }
+  .emoji.anim-swim     { animation: anim-swim     .55s ease-in-out; }
+  .emoji.anim-leap     { animation: anim-leap     .58s ease-out; }
+  .emoji.anim-dance    { animation: anim-dance    .5s  ease-in-out; }
+  .emoji.anim-bike     { animation: anim-bike     .2s  ease-in-out 3; }
+  .emoji.anim-lift     { animation: anim-lift     .58s ease-out; }
+  .emoji.anim-climb    { animation: anim-climb    .58s ease-in-out; }
+  .emoji.anim-meditate { animation: anim-meditate .6s  ease-in-out; }
+
+  /* big reveal version — bigger motion (via --amp), loops while shown.
+     popIn handles the bouncy entrance, then the object animation
+     takes over via a delayed second animation in the same shorthand. */
+  .rEmoji { --amp: 2.5; }
+  #reveal.show .rEmoji.anim-jump   { animation: popIn .55s cubic-bezier(.2,1.6,.5,1) both, anim-jump   1.0s ease-out    .55s infinite; }
+  #reveal.show .rEmoji.anim-spin   { animation: popIn .55s cubic-bezier(.2,1.6,.5,1) both, anim-spin   2.2s linear      .55s infinite; }
+  #reveal.show .rEmoji.anim-wobble { animation: popIn .55s cubic-bezier(.2,1.6,.5,1) both, anim-wobble 1.1s ease-in-out .55s infinite; }
+  #reveal.show .rEmoji.anim-sway   { animation: popIn .55s cubic-bezier(.2,1.6,.5,1) both, anim-sway   1.4s ease-in-out .55s infinite; }
+  #reveal.show .rEmoji.anim-stomp  { animation: popIn .55s cubic-bezier(.2,1.6,.5,1) both, anim-stomp  1.0s ease-out    .55s infinite; }
+  #reveal.show .rEmoji.anim-pounce { animation: popIn .55s cubic-bezier(.2,1.6,.5,1) both, anim-pounce 1.1s ease-out    .55s infinite; }
+  #reveal.show .rEmoji.anim-flash  { animation: popIn .55s cubic-bezier(.2,1.6,.5,1) both, anim-flash  1.2s ease-in-out .55s infinite; }
+  #reveal.show .rEmoji.anim-roll   { animation: popIn .55s cubic-bezier(.2,1.6,.5,1) both, anim-roll   1.6s ease-in-out .55s infinite; }
+  #reveal.show .rEmoji.anim-fly    { animation: popIn .55s cubic-bezier(.2,1.6,.5,1) both, anim-fly    1.4s ease-in-out .55s infinite; }
+  #reveal.show .rEmoji.anim-yoyo   { animation: popIn .55s cubic-bezier(.2,1.6,.5,1) both, anim-yoyo   1.0s ease-in-out .55s infinite; }
+
+  /* ---- pop particles + ring ---- */
+  .particle {
+    position: fixed;
+    border-radius: 50%;
+    pointer-events: none;
+    z-index: 9000;
+    transition: transform .8s cubic-bezier(.2,.7,.3,1), opacity .8s ease-out;
+  }
+  .ring {
+    position: fixed;
+    border-radius: 50%;
+    border: 5px solid rgba(255,255,255,.9);
+    pointer-events: none;
+    z-index: 9000;
+    transition: transform .5s ease-out, opacity .5s ease-out;
+  }
+
+  /* ---- center reveal overlay ---- */
+  #reveal {
+    position: fixed;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(12,10,45,.55);
+    backdrop-filter: blur(7px);
+    -webkit-backdrop-filter: blur(7px);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity .3s ease;
+    z-index: 9500;
+  }
+  #reveal.show { opacity: 1; pointer-events: auto; }
+
+  .reveal-card {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    text-align: center;
+  }
+  .halo {
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(255,236,120,.95), rgba(255,236,120,0) 68%);
+    padding: 8vmin;
+  }
+  #reveal.show .halo { animation: glow 1.4s ease-in-out infinite; }
+  @keyframes glow {
+    0%,100% { transform: scale(1);    filter: brightness(1); }
+    50%     { transform: scale(1.06); filter: brightness(1.25); }
+  }
+  .rEmoji {
+    font-size: clamp(110px, 30vw, 300px);
+    line-height: 1;
+    filter: drop-shadow(0 10px 18px rgba(0,0,0,.4));
+  }
+  #reveal.show .rEmoji { animation: popIn .55s cubic-bezier(.2,1.6,.5,1) both; }
+  @keyframes popIn {
+    0%   { transform: scale(0) rotate(-30deg); }
+    70%  { transform: scale(1.18) rotate(8deg); }
+    100% { transform: scale(1) rotate(0); }
+  }
+  .rText {
+    font-size: clamp(26px, 7vw, 70px);
+    color: #fff;
+    text-shadow: 0 4px 0 rgba(0,0,0,.25);
+    font-weight: 800;
+  }
+  .rText .rl { color: #ffe46b; }
+  .rText .rw {
+    background: linear-gradient(transparent 55%, #ffe46b 55%, #ffd23b 100%);
+    padding: 0 8px;
+    border-radius: 6px;
+    color: #2b2440;
+  }
+
+  /* ---- top navigation tabs ---- */
+  .tabs {
+    display: inline-flex;
+    gap: 4px;
+    padding: 6px;
+    background: rgba(0,0,0,.22);
+    border-radius: 999px;
+    margin: 10px auto 0;
+    z-index: 2;
+    backdrop-filter: blur(4px);
+  }
+  .tab {
+    border: none;
+    padding: 10px 22px;
+    font-family: inherit;
+    font-weight: 800;
+    font-size: clamp(13px, 2.2vw, 17px);
+    background: transparent;
+    color: rgba(255,255,255,.9);
+    cursor: pointer;
+    border-radius: 999px;
+    transition: all .25s ease;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+  }
+  .tab:hover  { color: white; background: rgba(255,255,255,.12); }
+  .tab.active { background: white; color: #5d2eb3;
+                box-shadow: 0 4px 10px rgba(0,0,0,.22); }
+
+  /* ---- card grid (fruits & vegetables view) ---- */
+  #grid-fruits {
+    width: 100%;
+    max-width: 1080px;
+    margin: 14px auto 40px;
+    padding: 0 16px;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+    gap: 18px;
+    z-index: 1;
+  }
+  .card-cell {
+    aspect-ratio: 3 / 4;
+    animation: bob 4.5s ease-in-out infinite;
+  }
+  .card {
+    width: 100%;
+    height: 100%;
+    border: 4px solid white;
+    cursor: pointer;
+    border-radius: 22px;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    font-family: inherit;
+    padding: 12px 8px;
+    background: linear-gradient(160deg,
+      hsla(var(--hue), 90%, 78%, .95),
+      hsla(var(--hue), 80%, 52%, .98));
+    box-shadow: 0 12px 22px rgba(0,0,0,.25),
+                inset 0 -6px 0 rgba(0,0,0,.1),
+                inset 0 2px 0 rgba(255,255,255,.55);
+    transition: transform .28s ease;
+    overflow: hidden;
+  }
+  .card:hover  { transform: scale(1.06) translateY(-3px); }
+  .card:active { transform: scale(.97); }
+  .card .emoji {
+    font-size: clamp(48px, 8vw, 80px);
+    line-height: 1;
+    margin: 12px 0 6px;
+    filter: drop-shadow(0 4px 5px rgba(0,0,0,.3));
+    --amp: 1;
+    will-change: transform;
+    z-index: 1;
+  }
+  .card .tag {
+    position: absolute;
+    top: 10px;
+    left: 12px;
+    background: white;
+    color: hsl(var(--hue), 75%, 36%);
+    font-weight: 900;
+    font-size: clamp(20px, 3.6vw, 28px);
+    line-height: 1;
+    padding: 4px 12px;
+    border-radius: 12px;
+    box-shadow: 0 2px 4px rgba(0,0,0,.28);
+    z-index: 3;       /* keep the letter on top even when the picture animates */
+  }
+  .card .word {
+    color: white;
+    font-weight: 800;
+    font-size: clamp(13px, 2vw, 17px);
+    text-align: center;
+    background: rgba(0,0,0,.25);
+    padding: 5px 10px;
+    border-radius: 12px;
+    text-shadow: 0 2px 0 rgba(0,0,0,.3);
+    margin-top: auto;
+    line-height: 1.15;
+    max-width: 95%;
+  }
+  /* cards reuse the same grow/pop/reform sequence as bubbles */
+  .card.growing   { transform: scale(1.55); z-index: 60;
+                    transition: transform .6s cubic-bezier(.34,1.25,.64,1); }
+  .card.popping   { transform: scale(1.85); opacity: 0; z-index: 60;
+                    transition: transform .15s ease-out, opacity .15s ease-out; }
+  .card.reforming { animation: reform .6s ease-out; }
+
+  /* ---- movements view: person in the center with action bubbles around ---- */
+  #grid-moves {
+    width: 100%;
+    max-width: 760px;
+    margin: 18px auto 40px;
+    padding: 0 16px;
+    z-index: 1;
+  }
+  .stage {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 1 / 1;
+  }
+  .person-anchor {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    z-index: 2;
+    pointer-events: none;
+  }
+  .person {
+    width: clamp(140px, 26vw, 240px);
+    aspect-ratio: 3 / 4;                /* taller frame so the 3D character fits */
+    filter: drop-shadow(0 10px 16px rgba(0,0,0,.4));
+    display: block;
+    position: relative;
+  }
+  .person svg, .person canvas {
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+  .emoji.anim-lift      { transform-origin: 50% 100%; }
+  .emoji.anim-meditate  { transform-origin: 50% 100%; }
+
+  .move-slot {
+    position: absolute;
+    width: clamp(72px, 13vw, 112px);
+    aspect-ratio: 1 / 1;
+    /* JS sets `left`/`top` to a point on the circle; translate centers on it */
+    transform: translate(-50%, -50%);
+  }
+  /* the bubble inside reuses all .bubble styling; just shrink the emoji
+     so there's room for the action word at the bottom */
+  .move-slot .bubble .emoji { font-size: clamp(28px, 5vw, 44px); }
+  .move-slot .bubble .label {
+    position: absolute;
+    bottom: 8%;
+    background: #fff;
+    color: hsl(var(--hue), 75%, 38%);
+    font-weight: 800;
+    font-size: clamp(11px, 1.7vw, 14px);
+    line-height: 1;
+    padding: 3px 9px;
+    border-radius: 999px;
+    box-shadow: 0 2px 5px rgba(0,0,0,.22);
+    white-space: nowrap;
+    z-index: 3;
+  }
+
+  /* ---- patterns view: shape matching game ---- */
+  #grid-patterns {
+    width: 100%;
+    max-width: 920px;
+    margin: 18px auto 40px;
+    padding: 0 16px;
+    z-index: 1;
+  }
+  .pattern-stage {
+    display: grid;
+    grid-template-columns: 1fr 1.6fr 1fr;
+    gap: 18px;
+    align-items: center;
+    min-height: 55vh;
+  }
+  .pattern-col {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    align-items: center;
+    justify-content: center;
+  }
+  .pattern-center { display: flex; align-items: center; justify-content: center; }
+  .shape-target {
+    width: clamp(180px, 30vw, 300px);
+    aspect-ratio: 1;
+    position: relative;
+    display: grid;
+    place-items: center;
+  }
+  .shape-target::before {
+    content: "";
+    position: absolute;
+    inset: -12%;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(255,236,120,.55), transparent 65%);
+    animation: target-pulse 2.2s ease-in-out infinite;
+    z-index: 0;
+  }
+  .shape-target svg {
+    position: relative; z-index: 1;
+    width: 85%; height: 85%;
+    filter: drop-shadow(0 10px 16px rgba(0,0,0,.4));
+  }
+  @keyframes target-pulse {
+    0%, 100% { transform: scale(.95); opacity: .55; }
+    50%      { transform: scale(1.15); opacity: 1; }
+  }
+  .shape-target.matched svg { animation: target-matched 1.2s ease-out; }
+  @keyframes target-matched {
+    0%   { transform: scale(1); }
+    35%  { transform: scale(1.4); filter: drop-shadow(0 0 40px gold) brightness(1.5); }
+    100% { transform: scale(1); }
+  }
+
+  .shape-btn {
+    width: clamp(80px, 12vw, 130px);
+    aspect-ratio: 1;
+    border: 3px solid rgba(255,255,255,.85);
+    border-radius: 22px;
+    background: rgba(255,255,255,.18);
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+    font-family: inherit;
+    transition: transform .25s ease, background .25s ease, border-color .25s ease;
+    position: relative;
+  }
+  .shape-btn:hover  { transform: scale(1.1);  background: rgba(255,255,255,.32); }
+  .shape-btn:active { transform: scale(.92); }
+  .shape-btn svg {
+    width: 78%; height: 78%;
+    filter: drop-shadow(0 4px 6px rgba(0,0,0,.28));
+  }
+  .shape-btn.flying {
+    z-index: 80;
+    pointer-events: none;
+    transition: transform .75s cubic-bezier(.34,1.35,.6,1), opacity .3s .55s ease-out;
+  }
+  .shape-btn.flying:hover { /* keep flight transform, not hover */ }
+  .shape-btn.wrong {
+    animation: shape-shake .55s;
+    background: rgba(255,90,90,.5);
+    border-color: #ff6060;
+  }
+  @keyframes shape-shake {
+    0%, 100% { transform: translateX(0); }
+    15%      { transform: translateX(-10px) rotate(-3deg); }
+    30%      { transform: translateX(10px)  rotate(3deg); }
+    45%      { transform: translateX(-8px)  rotate(-2deg); }
+    60%      { transform: translateX(8px)   rotate(2deg); }
+    75%      { transform: translateX(-4px); }
+  }
+  @media (max-width: 620px) {
+    .pattern-stage {
+      grid-template-columns: 1fr;
+      grid-template-rows: auto auto auto;
+      min-height: auto;
+    }
+    .pattern-col { flex-direction: row; flex-wrap: wrap; justify-content: center; }
+  }
+
+  /* ---- mute button ---- */
+  #muteBtn {
+    position: fixed;
+    top: 14px;
+    right: 14px;
+    width: 50px;
+    height: 50px;
+    border: none;
+    border-radius: 50%;
+    background: rgba(255,255,255,.85);
+    font-size: 22px;
+    cursor: pointer;
+    box-shadow: 0 4px 10px rgba(0,0,0,.25);
+    z-index: 9600;
+  }
+  #muteBtn:active { transform: scale(.9); }
+</style>
+</head>
+<body>
+
+<header>
+  <h1 id="title">🫧 Alphabet Bubble Pop 🫧</h1>
+  <p class="hint" id="hint">Press any letter <b>A&nbsp;–&nbsp;Z</b> on your keyboard — or tap a bubble!</p>
+  <nav class="tabs" role="tablist">
+    <button class="tab active" data-view="alphabet" role="tab">🔤 Alphabet</button>
+    <button class="tab"        data-view="fruits"   role="tab">🍎 Fruits &amp; Veggies</button>
+    <button class="tab"        data-view="moves"    role="tab">🧍 Movements</button>
+    <button class="tab"        data-view="patterns" role="tab">🔷 Patterns</button>
+  </nav>
+</header>
+
+<main id="grid"        aria-label="Alphabet bubbles"></main>
+<main id="grid-fruits" aria-label="Fruit and vegetable cards" hidden></main>
+<main id="grid-moves"  aria-label="Movement bubbles around a person" hidden>
+  <div class="stage">
+    <div class="person-anchor"><div class="person" id="person"></div></div>
+  </div>
+</main>
+<main id="grid-patterns" aria-label="Shape matching pattern game" hidden>
+  <div class="pattern-stage">
+    <div class="pattern-col" id="patternLeft"></div>
+    <div class="pattern-center">
+      <div class="shape-target" id="patternTarget"></div>
+    </div>
+    <div class="pattern-col" id="patternRight"></div>
+  </div>
+</main>
+
+<button id="muteBtn" title="Sound on / off" aria-label="Toggle sound">🔊</button>
+
+<div id="reveal" aria-live="polite">
+  <div class="reveal-card">
+    <div class="halo"><div class="rEmoji"></div></div>
+    <div class="rText"></div>
+  </div>
+</div>
+
+<script>
+/* ============================================================
+   A–Z  ➜  emoji + spoken word
+   ============================================================ */
+const ITEMS = {
+  A:{emoji:"🍎", word:"Apple"},      B:{emoji:"🍌", word:"Banana"},
+  C:{emoji:"🐱", word:"Cat"},        D:{emoji:"🐶", word:"Dog"},
+  E:{emoji:"🐘", word:"Elephant"},   F:{emoji:"🐸", word:"Frog"},
+  G:{emoji:"🍇", word:"Grapes"},     H:{emoji:"🏠", word:"House"},
+  I:{emoji:"🍦", word:"Ice cream"},  J:{emoji:"🧃", word:"Juice"},
+  K:{emoji:"🪁", word:"Kite"},       L:{emoji:"🦁", word:"Lion"},
+  M:{emoji:"🐵", word:"Monkey"},     N:{emoji:"👃", word:"Nose"},
+  O:{emoji:"🍊", word:"Orange"},     P:{emoji:"🍕", word:"Pizza"},
+  Q:{emoji:"👑", word:"Queen"},      R:{emoji:"🌈", word:"Rainbow"},
+  S:{emoji:"☀️", word:"Sun"},        T:{emoji:"🌳", word:"Tree"},
+  U:{emoji:"☂️", word:"Umbrella"},   V:{emoji:"🎻", word:"Violin"},
+  W:{emoji:"🍉", word:"Watermelon"}, X:{emoji:"🩻", word:"X-ray"},
+  Y:{emoji:"🪀", word:"Yo-yo"},      Z:{emoji:"🦓", word:"Zebra"}
+};
+const LETTERS = Object.keys(ITEMS);
+
+/* Which motion plays when each bubble is triggered */
+const ANIM_FOR = {
+  A:"wobble", B:"sway",   C:"pounce", D:"jump",   E:"stomp",
+  F:"jump",   G:"roll",   H:"flash",  I:"wobble", J:"wobble",
+  K:"fly",    L:"pounce", M:"pounce", N:"wobble", O:"roll",
+  P:"spin",   Q:"sway",   R:"flash",  S:"spin",   T:"sway",
+  U:"sway",   V:"wobble", W:"roll",   X:"flash",  Y:"yoyo",
+  Z:"pounce"
+};
+
+/* ============================================================
+   Fruits & Veggies A–Z   (with animations per item)
+   ============================================================ */
+const FRUITS = {
+  A:{emoji:"🍎",  word:"Apple"},
+  B:{emoji:"🍌",  word:"Banana"},
+  C:{emoji:"🥕",  word:"Carrot"},
+  D:{emoji:"🌴",  word:"Date"},
+  E:{emoji:"🍆",  word:"Eggplant"},
+  F:{emoji:"🫛",  word:"Fava beans"},
+  G:{emoji:"🍇",  word:"Grapes"},
+  H:{emoji:"🍈",  word:"Honeydew"},
+  I:{emoji:"🥬",  word:"Iceberg Lettuce"},
+  J:{emoji:"🌶️", word:"Jalapeño"},
+  K:{emoji:"🥝",  word:"Kiwi"},
+  L:{emoji:"🍋",  word:"Lemon"},
+  M:{emoji:"🥭",  word:"Mango"},
+  N:{emoji:"🥜",  word:"Nuts"},
+  O:{emoji:"🧅",  word:"Onion"},
+  P:{emoji:"🍍",  word:"Pineapple"},
+  Q:{emoji:"🍐",  word:"Quince"},
+  R:{emoji:"🫑",  word:"Red Pepper"},
+  S:{emoji:"🍓",  word:"Strawberry"},
+  T:{emoji:"🍅",  word:"Tomato"},
+  U:{emoji:"🍊",  word:"Ugli Fruit"},
+  V:{emoji:"🥗",  word:"Vegetables"},
+  W:{emoji:"🍉",  word:"Watermelon"},
+  X:{emoji:"🍉",  word:"Xigua"},
+  Y:{emoji:"🍠",  word:"Yam"},
+  Z:{emoji:"🥒",  word:"Zucchini"}
+};
+const ANIM_FOR_FRUIT = {
+  A:"wobble", B:"sway",   C:"jump",   D:"sway",   E:"wobble",
+  F:"jump",   G:"roll",   H:"roll",   I:"sway",   J:"flash",
+  K:"spin",   L:"wobble", M:"wobble", N:"wobble", O:"wobble",
+  P:"sway",   Q:"wobble", R:"flash",  S:"wobble", T:"roll",
+  U:"wobble", V:"sway",   W:"roll",   X:"roll",   Y:"wobble",
+  Z:"sway"
+};
+
+/* ============================================================
+   Movements: a person in the middle, action bubbles around them.
+   `speak` is the gerund spoken aloud ("I am running!").
+   `anim` is which keyframe the person plays while doing the action.
+   ============================================================ */
+const MOVES = [
+  { id:"clap",  emoji:"👏",  word:"Clap",  speak:"clapping",  anim:"clap"     },
+  { id:"run",   emoji:"🏃",  word:"Run",   speak:"running",   anim:"run"      },
+  { id:"walk",  emoji:"🚶",  word:"Walk",  speak:"walking",   anim:"walk"     },
+  { id:"swim",  emoji:"🏊",  word:"Swim",  speak:"swimming",  anim:"swim"     },
+  { id:"jump",  emoji:"🤸",  word:"Jump",  speak:"jumping",   anim:"leap"     },
+  { id:"dance", emoji:"💃",  word:"Dance", speak:"dancing",   anim:"dance"    },
+  { id:"bike",  emoji:"🚴",  word:"Bike",  speak:"biking",    anim:"bike"     },
+  { id:"lift",  emoji:"🏋️", word:"Lift",  speak:"lifting",   anim:"lift"     },
+  { id:"climb", emoji:"🧗",  word:"Climb", speak:"climbing",  anim:"climb"    },
+  { id:"sit",   emoji:"🧘",  word:"Sit",   speak:"sitting",   anim:"meditate" }
+];
+
+/* ============================================================
+   Build both grids (alphabet bubbles + fruit cards) and wire up
+   the tab navigation that switches between them.
+   ============================================================ */
+const grid          = document.getElementById("grid");
+const fruitGrid     = document.getElementById("grid-fruits");
+const movesGrid     = document.getElementById("grid-moves");
+const patternsGrid  = document.getElementById("grid-patterns");
+const personEl      = document.getElementById("person");
+const titleEl       = document.getElementById("title");
+const hintEl        = document.getElementById("hint");
+
+const VIEWS = {
+  alphabet: {
+    kind: "letters", items: ITEMS,  anims: ANIM_FOR,        container: grid,
+    title: "🫧 Alphabet Bubble Pop 🫧",
+    hint:  'Press any letter <b>A&nbsp;–&nbsp;Z</b> on your keyboard — or tap a bubble!',
+    intro: "Welcome to Alphabet Bubble Pop! Press a letter on your keyboard, or tap a bubble, and I will tell you what is inside!"
+  },
+  fruits: {
+    kind: "letters", items: FRUITS, anims: ANIM_FOR_FRUIT,  container: fruitGrid,
+    title: "🍎 Fruits &amp; Veggies A–Z 🥕",
+    hint:  'Press any letter <b>A&nbsp;–&nbsp;Z</b> on your keyboard — or tap a card!',
+    intro: "Welcome to Fruits and Veggies! Tap a card to see a yummy fruit or vegetable, and learn its name!"
+  },
+  moves: {
+    kind: "moves",   container: movesGrid,
+    title: "🧍 Action Time! 🤸",
+    hint:  'Tap a bubble — the person will do the action! (or press <b>1&nbsp;–&nbsp;0</b>)',
+    intro: "Welcome to Action Time! Tap a bubble, and watch me do the action!"
+  },
+  patterns: {
+    kind: "patterns", container: patternsGrid,
+    title: "🔷 Shape Match! 🔶",
+    hint:  "Find the shape that matches the one in the middle — tap to fuse!",
+    intro: "Welcome to Shape Match! Look at the shape in the middle. Find the same shape on the side, and tap it to fuse them together!"
+  }
+};
+let currentView = "alphabet";
+
+/* alphabet view: round bubbles */
+LETTERS.forEach((L, i) => {
+  const hue = Math.round(i * (360 / 26));
+  const cell = document.createElement("div");
+  cell.className = "cell";
+  cell.style.animationDelay = (i * 0.12).toFixed(2) + "s";
+
+  const btn = document.createElement("button");
+  btn.className = "bubble";
+  btn.dataset.letter = L;
+  btn.style.setProperty("--hue", hue);
+  btn.setAttribute("aria-label", L + " is for " + ITEMS[L].word);
+  btn.innerHTML = `<span class="emoji">${ITEMS[L].emoji}</span><span class="tag">${L}</span>`;
+  btn.addEventListener("click", () => trigger(L));
+
+  cell.appendChild(btn);
+  grid.appendChild(cell);
+});
+
+/* fruits view: flashcards */
+LETTERS.forEach((L, i) => {
+  const hue = Math.round(i * (360 / 26));
+  const cell = document.createElement("div");
+  cell.className = "card-cell";
+  cell.style.animationDelay = (i * 0.12).toFixed(2) + "s";
+
+  const btn = document.createElement("button");
+  btn.className = "card";
+  btn.dataset.letter = L;
+  btn.style.setProperty("--hue", hue);
+  btn.setAttribute("aria-label", L + " is for " + FRUITS[L].word);
+  btn.innerHTML =
+    `<span class="tag">${L}</span>` +
+    `<span class="emoji">${FRUITS[L].emoji}</span>` +
+    `<span class="word">${FRUITS[L].word}</span>`;
+  btn.addEventListener("click", () => trigger(L));
+
+  cell.appendChild(btn);
+  fruitGrid.appendChild(cell);
+});
+
+/* movements view: place a bubble per movement in a ring around the person */
+const stageEl = movesGrid.querySelector(".stage");
+MOVES.forEach((m, i) => {
+  const angle  = (i / MOVES.length) * Math.PI * 2 - Math.PI / 2; // start at top
+  const radius = 44;                                              // % of stage
+  const x      = 50 + Math.cos(angle) * radius;
+  const y      = 50 + Math.sin(angle) * radius;
+  const hue    = Math.round(i * (360 / MOVES.length));
+
+  const slot = document.createElement("div");
+  slot.className = "move-slot";
+  slot.style.left = x + "%";
+  slot.style.top  = y + "%";
+
+  const btn = document.createElement("button");
+  btn.className = "bubble move-bubble";
+  btn.dataset.id = m.id;
+  btn.style.setProperty("--hue", hue);
+  btn.setAttribute("aria-label", m.word);
+  btn.innerHTML =
+    `<span class="emoji">${m.emoji}</span>` +
+    `<span class="label">${m.word}</span>`;
+  btn.addEventListener("click", () => triggerMove(m.id));
+
+  slot.appendChild(btn);
+  stageEl.appendChild(slot);
+});
+
+/* ============================================================
+   Patterns view: shape-matching game.
+   The center shows a glowing target shape; 6 candidates are
+   placed in two columns on either side. Tap the matching one
+   to fly it into the target and "fuse" them.
+   ============================================================ */
+/* Each shape's `render(hue, gradientId)` returns the inner SVG: usually
+   <defs> + multiple polygons / paths so the shape can have proper 3D
+   shading (highlights, shadows, multiple visible faces). */
+const SHAPES = [
+  { id:"ball", name:"Ball", hue:350, render:(h,id)=>`
+    <defs>
+      <radialGradient id="${id}" cx="36%" cy="30%" r="78%">
+        <stop offset="0%"   stop-color="hsl(${h},100%,88%)"/>
+        <stop offset="55%"  stop-color="hsl(${h},85%,55%)"/>
+        <stop offset="100%" stop-color="hsl(${h},75%,28%)"/>
+      </radialGradient>
+    </defs>
+    <ellipse cx="60" cy="108" rx="34" ry="5" fill="rgba(0,0,0,.3)"/>
+    <circle cx="60" cy="60" r="44" fill="url(#${id})"/>
+    <ellipse cx="46" cy="42" rx="13" ry="7" fill="rgba(255,255,255,.55)" transform="rotate(-30 46 42)"/>` },
+
+  { id:"cube", name:"Cube", hue:210, render:(h)=>`
+    <polygon points="60,12 102,34 60,56 18,34"   fill="hsl(${h},85%,75%)" stroke="hsl(${h},75%,28%)" stroke-width="2" stroke-linejoin="round"/>
+    <polygon points="18,34 60,56 60,108 18,86"   fill="hsl(${h},80%,55%)" stroke="hsl(${h},75%,28%)" stroke-width="2" stroke-linejoin="round"/>
+    <polygon points="60,56 102,34 102,86 60,108" fill="hsl(${h},70%,40%)" stroke="hsl(${h},75%,28%)" stroke-width="2" stroke-linejoin="round"/>` },
+
+  { id:"pyramid", name:"Pyramid", hue:135, render:(h)=>`
+    <polygon points="12,100 60,108 108,100 60,92" fill="hsl(${h},65%,30%)" stroke="hsl(${h},75%,22%)" stroke-width="2" stroke-linejoin="round"/>
+    <polygon points="60,10 60,108 12,100"          fill="hsl(${h},85%,62%)" stroke="hsl(${h},75%,22%)" stroke-width="2" stroke-linejoin="round"/>
+    <polygon points="60,10 108,100 60,108"         fill="hsl(${h},75%,42%)" stroke="hsl(${h},75%,22%)" stroke-width="2" stroke-linejoin="round"/>` },
+
+  { id:"cylinder", name:"Cylinder", hue:280, render:(h,id)=>`
+    <defs>
+      <linearGradient id="${id}" x1="0" x2="1" y1="0" y2="0">
+        <stop offset="0%"   stop-color="hsl(${h},75%,32%)"/>
+        <stop offset="32%"  stop-color="hsl(${h},95%,78%)"/>
+        <stop offset="68%"  stop-color="hsl(${h},85%,55%)"/>
+        <stop offset="100%" stop-color="hsl(${h},70%,30%)"/>
+      </linearGradient>
+    </defs>
+    <path d="M 24 28 L 24 96 A 36 10 0 0 0 96 96 L 96 28 Z" fill="url(#${id})" stroke="hsl(${h},75%,25%)" stroke-width="2" stroke-linejoin="round"/>
+    <ellipse cx="60" cy="28" rx="36" ry="10" fill="hsl(${h},95%,72%)" stroke="hsl(${h},75%,25%)" stroke-width="2"/>` },
+
+  { id:"cone", name:"Cone", hue:25, render:(h,id)=>`
+    <defs>
+      <linearGradient id="${id}" x1="0" x2="1" y1="0" y2="0">
+        <stop offset="0%"   stop-color="hsl(${h},70%,32%)"/>
+        <stop offset="38%"  stop-color="hsl(${h},90%,72%)"/>
+        <stop offset="100%" stop-color="hsl(${h},75%,38%)"/>
+      </linearGradient>
+    </defs>
+    <path d="M 60 12 L 100 98 A 40 10 0 1 1 20 98 Z" fill="url(#${id})" stroke="hsl(${h},75%,22%)" stroke-width="2" stroke-linejoin="round"/>
+    <path d="M 20 98 A 40 10 0 0 0 100 98" fill="hsl(${h},85%,55%)" stroke="hsl(${h},75%,22%)" stroke-width="2"/>` },
+
+  { id:"star", name:"Star", hue:50, render:(h,id)=>`
+    <defs>
+      <radialGradient id="${id}" cx="35%" cy="30%" r="80%">
+        <stop offset="0%"   stop-color="hsl(${h},100%,82%)"/>
+        <stop offset="60%"  stop-color="hsl(${h},92%,55%)"/>
+        <stop offset="100%" stop-color="hsl(${h},80%,32%)"/>
+      </radialGradient>
+    </defs>
+    <polygon points="60,8 73,46 112,46 80,69 92,108 60,84 28,108 40,69 8,46 47,46" fill="url(#${id})" stroke="hsl(${h},75%,26%)" stroke-width="3" stroke-linejoin="round"/>
+    <polyline points="60,8 60,84 28,108" fill="none" stroke="rgba(0,0,0,.18)" stroke-width="1.5"/>
+    <polyline points="60,8 60,84 92,108" fill="none" stroke="rgba(255,255,255,.3)" stroke-width="1.5"/>` },
+
+  { id:"heart", name:"Heart", hue:0, render:(h,id)=>`
+    <defs>
+      <radialGradient id="${id}" cx="35%" cy="30%" r="78%">
+        <stop offset="0%"   stop-color="hsl(${h},100%,82%)"/>
+        <stop offset="55%"  stop-color="hsl(${h},85%,52%)"/>
+        <stop offset="100%" stop-color="hsl(${h},75%,25%)"/>
+      </radialGradient>
+    </defs>
+    <path d="M60 104 C18 78, 8 50, 22 30 C32 14, 52 14, 60 36 C68 14, 88 14, 98 30 C112 50, 102 78, 60 104 Z" fill="url(#${id})" stroke="hsl(${h},75%,22%)" stroke-width="3" stroke-linejoin="round"/>
+    <ellipse cx="36" cy="42" rx="10" ry="6" fill="rgba(255,255,255,.55)" transform="rotate(-30 36 42)"/>` },
+
+  { id:"diamond", name:"Diamond", hue:195, render:(h)=>`
+    <polygon points="22,42 60,108 98,42 80,18 40,18" fill="hsl(${h},80%,52%)" stroke="hsl(${h},75%,22%)" stroke-width="2" stroke-linejoin="round"/>
+    <polygon points="22,42 40,18 60,42"  fill="hsl(${h},90%,72%)"  stroke="hsl(${h},75%,22%)" stroke-width="2" stroke-linejoin="round"/>
+    <polygon points="60,42 40,18 80,18"  fill="hsl(${h},100%,86%)" stroke="hsl(${h},75%,22%)" stroke-width="2" stroke-linejoin="round"/>
+    <polygon points="60,42 80,18 98,42"  fill="hsl(${h},90%,65%)"  stroke="hsl(${h},75%,22%)" stroke-width="2" stroke-linejoin="round"/>
+    <polygon points="22,42 60,42 60,108" fill="hsl(${h},80%,48%)"  stroke="hsl(${h},75%,22%)" stroke-width="2" stroke-linejoin="round"/>
+    <polygon points="60,42 98,42 60,108" fill="hsl(${h},70%,38%)"  stroke="hsl(${h},75%,22%)" stroke-width="2" stroke-linejoin="round"/>` },
+
+  { id:"moon", name:"Moon", hue:50, render:(h,id)=>`
+    <defs>
+      <radialGradient id="${id}" cx="62%" cy="38%" r="62%">
+        <stop offset="0%"   stop-color="hsl(${h},100%,86%)"/>
+        <stop offset="100%" stop-color="hsl(${h},85%,52%)"/>
+      </radialGradient>
+    </defs>
+    <path d="M82 12 a 46 46 0 1 0 0 96 a 32 32 0 1 1 0 -96 Z" fill="url(#${id})" stroke="hsl(${h},75%,30%)" stroke-width="3" stroke-linejoin="round"/>
+    <circle cx="62" cy="38" r="3" fill="rgba(255,255,255,.55)"/>
+    <circle cx="50" cy="58" r="2" fill="rgba(255,255,255,.4)"/>` },
+
+  { id:"cloud", name:"Cloud", hue:205, render:(h,id)=>`
+    <defs>
+      <linearGradient id="${id}" x1="0" x2="0" y1="0" y2="1">
+        <stop offset="0%"   stop-color="hsl(${h},25%,98%)"/>
+        <stop offset="100%" stop-color="hsl(${h},38%,72%)"/>
+      </linearGradient>
+    </defs>
+    <g fill="url(#${id})" stroke="hsl(${h},35%,52%)" stroke-width="2" stroke-linejoin="round">
+      <ellipse cx="30" cy="74" rx="22" ry="18"/>
+      <ellipse cx="58" cy="60" rx="28" ry="24"/>
+      <ellipse cx="88" cy="72" rx="22" ry="20"/>
+      <rect x="28" y="68" width="62" height="24" rx="12"/>
+    </g>` },
+
+  { id:"egg", name:"Egg", hue:35, render:(h,id)=>`
+    <defs>
+      <radialGradient id="${id}" cx="38%" cy="32%" r="78%">
+        <stop offset="0%"   stop-color="hsl(${h},100%,94%)"/>
+        <stop offset="100%" stop-color="hsl(${h},75%,55%)"/>
+      </radialGradient>
+    </defs>
+    <ellipse cx="60" cy="108" rx="28" ry="4" fill="rgba(0,0,0,.25)"/>
+    <ellipse cx="60" cy="60" rx="30" ry="44" fill="url(#${id})" stroke="hsl(${h},65%,38%)" stroke-width="2"/>
+    <ellipse cx="48" cy="38" rx="9" ry="5" fill="rgba(255,255,255,.55)" transform="rotate(-25 48 38)"/>` },
+
+  { id:"lightning", name:"Lightning", hue:50, render:(h,id)=>`
+    <defs>
+      <linearGradient id="${id}" x1="0" x2="0" y1="0" y2="1">
+        <stop offset="0%"   stop-color="hsl(${h},100%,86%)"/>
+        <stop offset="100%" stop-color="hsl(${h},92%,50%)"/>
+      </linearGradient>
+    </defs>
+    <path d="M 70 6 L 26 60 L 56 60 L 38 114 L 94 50 L 64 50 L 84 6 Z" fill="url(#${id})" stroke="hsl(${h},85%,32%)" stroke-width="3" stroke-linejoin="round"/>` },
+
+  { id:"crown", name:"Crown", hue:45, render:(h,id)=>`
+    <defs>
+      <linearGradient id="${id}" x1="0" x2="0" y1="0" y2="1">
+        <stop offset="0%"   stop-color="hsl(${h},100%,82%)"/>
+        <stop offset="100%" stop-color="hsl(${h},85%,42%)"/>
+      </linearGradient>
+    </defs>
+    <path d="M 14 50 L 20 96 L 100 96 L 106 50 L 80 78 L 60 24 L 40 78 Z" fill="url(#${id})" stroke="hsl(${h},80%,28%)" stroke-width="3" stroke-linejoin="round"/>
+    <rect x="20" y="92" width="80" height="8" rx="3" fill="hsl(${h},80%,38%)" stroke="hsl(${h},80%,26%)" stroke-width="2"/>
+    <circle cx="60"  cy="38" r="6" fill="#e84a4a" stroke="#a82a2a" stroke-width="1.5"/>
+    <circle cx="20"  cy="62" r="4" fill="#4a8cff" stroke="#1a4aaa" stroke-width="1.5"/>
+    <circle cx="100" cy="62" r="4" fill="#4ad27a" stroke="#1a9a4a" stroke-width="1.5"/>` },
+
+  { id:"arrow", name:"Arrow", hue:325, render:(h,id)=>`
+    <defs>
+      <linearGradient id="${id}" x1="0" x2="0" y1="0" y2="1">
+        <stop offset="0%"   stop-color="hsl(${h},92%,72%)"/>
+        <stop offset="100%" stop-color="hsl(${h},78%,42%)"/>
+      </linearGradient>
+    </defs>
+    <polygon points="10,46 70,46 70,20 110,60 70,100 70,74 10,74" fill="url(#${id})" stroke="hsl(${h},78%,28%)" stroke-width="3" stroke-linejoin="round"/>` }
+];
+
+function shapeSvg(shape) {
+  const id = `gp-${shape.id}-${(Math.random()*1e9)|0}`;
+  return `<svg viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMid meet">${shape.render(shape.hue, id)}</svg>`;
+}
+
+const patternTargetEl = document.getElementById("patternTarget");
+const patternLeftEl   = document.getElementById("patternLeft");
+const patternRightEl  = document.getElementById("patternRight");
+
+let patternLocked = false;
+let patternTarget = null;
+let patternLastTargetId = null;
+
+function patternShuffle(arr) {
+  const a = arr.slice();
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+function patternPickTarget() {
+  let s;
+  do { s = SHAPES[Math.floor(Math.random() * SHAPES.length)]; }
+  while (SHAPES.length > 1 && s.id === patternLastTargetId);
+  patternLastTargetId = s.id;
+  return s;
+}
+
+function patternStartRound() {
+  patternLocked = false;
+  patternTarget = patternPickTarget();
+  patternTargetEl.classList.remove("matched");
+  patternTargetEl.innerHTML = shapeSvg(patternTarget);
+
+  const others       = SHAPES.filter(s => s.id !== patternTarget.id);
+  const distractors  = patternShuffle(others).slice(0, 5);
+  const candidates   = patternShuffle([patternTarget, ...distractors]);
+
+  patternLeftEl.innerHTML = "";
+  patternRightEl.innerHTML = "";
+  candidates.forEach((shape, i) => {
+    const btn = document.createElement("button");
+    btn.className = "shape-btn";
+    btn.dataset.id = shape.id;
+    btn.setAttribute("aria-label", shape.name);
+    btn.innerHTML = shapeSvg(shape);
+    btn.addEventListener("click", () => patternOnClick(shape, btn));
+    (i < 3 ? patternLeftEl : patternRightEl).appendChild(btn);
+  });
+}
+
+function patternOnClick(shape, btn) {
+  if (patternLocked) return;
+  initAudio();
+  if (audioCtx && audioCtx.state === "suspended") audioCtx.resume();
+  warmUpSpeech();
+
+  if (shape.id === patternTarget.id) {
+    patternLocked = true;
+    patternHandleMatch(shape, btn);
+  } else {
+    patternHandleWrong(shape, btn);
+  }
+}
+
+function patternHandleMatch(shape, btn) {
+  /* Compute the translate + scale needed to fly the button to the target. */
+  const btnRect    = btn.getBoundingClientRect();
+  const targetRect = patternTargetEl.getBoundingClientRect();
+  const dx = (targetRect.left + targetRect.width  / 2) - (btnRect.left + btnRect.width  / 2);
+  const dy = (targetRect.top  + targetRect.height / 2) - (btnRect.top  + btnRect.height / 2);
+  const scale = (targetRect.width / btnRect.width) * 0.85;
+
+  btn.classList.add("flying");
+  btn.style.transform = `translate(${dx}px, ${dy}px) scale(${scale})`;
+
+  if (!muted) {
+    setTimeout(() => speak(`Yes! It is a ${shape.name}!`), 480);
+  }
+
+  /* Halfway: the shape "fuses" — target pulses, button fades, particles burst. */
+  setTimeout(() => {
+    patternTargetEl.classList.add("matched");
+    btn.style.opacity = "0";
+    if (!muted) popSound();
+    const cx = targetRect.left + targetRect.width  / 2;
+    const cy = targetRect.top  + targetRect.height / 2;
+    burst(cx, cy, shape.hue);
+    ring(cx, cy);
+  }, 700);
+
+  /* Next round after the celebration finishes. */
+  setTimeout(patternStartRound, 2200);
+}
+
+function patternHandleWrong(shape, btn) {
+  btn.classList.remove("wrong");
+  void btn.offsetWidth;            // restart the shake animation
+  btn.classList.add("wrong");
+  if (!muted) speak("Try again!");
+  setTimeout(() => btn.classList.remove("wrong"), 600);
+}
+
+patternStartRound();   // kick off the first round on page load
+
+/* switch between alphabet, fruit & movements views */
+function setView(name) {
+  if (!VIEWS[name]) return;
+  if (name !== currentView) {
+    currentView = name;
+    for (const [n, v] of Object.entries(VIEWS)) {
+      v.container.hidden = (n !== name);
+    }
+    document.querySelectorAll(".tab").forEach(t => {
+      t.classList.toggle("active", t.dataset.view === name);
+    });
+    titleEl.innerHTML = VIEWS[name].title;
+    hintEl.innerHTML  = VIEWS[name].hint;
+    // dismiss any open reveal so the new view is unobstructed
+    reveal && reveal.classList.remove("show");
+  }
+  /* Play the tab's welcome voice the first time the user visits it.
+     Speech is allowed because this fires from a real click gesture. */
+  playIntro(name);
+}
+
+/* one-time intro voice per tab, per page-load */
+const introsPlayed = new Set();
+function playIntro(view) {
+  if (muted || introsPlayed.has(view)) return;
+  const text = VIEWS[view] && VIEWS[view].intro;
+  if (!text) return;
+  introsPlayed.add(view);
+  warmUpSpeech();
+  speak(text);
+}
+
+document.querySelectorAll(".tab").forEach(t => {
+  t.addEventListener("click", () => setView(t.dataset.view));
+});
+
+/* ============================================================
+   Decorative background bubbles
+   ============================================================ */
+for (let i = 0; i < 14; i++) {
+  const b = document.createElement("div");
+  b.className = "bg-bubble";
+  const size = 20 + Math.random() * 90;
+  b.style.width = b.style.height = size + "px";
+  b.style.left = Math.random() * 100 + "vw";
+  b.style.animationDuration = (10 + Math.random() * 16) + "s";
+  b.style.animationDelay = (-Math.random() * 20) + "s";
+  document.body.appendChild(b);
+}
+
+/* ============================================================
+   Sound — Web Audio API (pop + grow), Speech Synthesis (voice)
+   ============================================================ */
+let audioCtx, masterGain, noiseBuffer, muted = false;
+
+function initAudio() {
+  if (audioCtx) return;
+  audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  masterGain = audioCtx.createGain();
+  masterGain.gain.value = 0.9;
+  masterGain.connect(audioCtx.destination);
+
+  noiseBuffer = audioCtx.createBuffer(1, audioCtx.sampleRate * 0.2, audioCtx.sampleRate);
+  const d = noiseBuffer.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+}
+
+/* rising tone played while a bubble grows */
+function growSound() {
+  const t = audioCtx.currentTime;
+  const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+  o.type = "sine";
+  o.frequency.setValueAtTime(220, t);
+  o.frequency.exponentialRampToValueAtTime(900, t + 0.8);
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(0.12, t + 0.12);
+  o.connect(g).connect(masterGain);
+  o.start(t);
+  return {
+    stop() {
+      const tt = audioCtx.currentTime;
+      g.gain.cancelScheduledValues(tt);
+      g.gain.setValueAtTime(Math.max(g.gain.value, 0.0001), tt);
+      g.gain.exponentialRampToValueAtTime(0.0001, tt + 0.05);
+      o.stop(tt + 0.07);
+    }
+  };
+}
+
+/* the satisfying "pop" */
+function popSound() {
+  const t = audioCtx.currentTime;
+  // body: a quick pitch drop
+  const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+  o.type = "sine";
+  o.frequency.setValueAtTime(740, t);
+  o.frequency.exponentialRampToValueAtTime(170, t + 0.13);
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(0.55, t + 0.01);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + 0.2);
+  o.connect(g).connect(masterGain);
+  o.start(t); o.stop(t + 0.22);
+  // crisp click: a short filtered noise burst
+  const n = audioCtx.createBufferSource(); n.buffer = noiseBuffer;
+  const nf = audioCtx.createBiquadFilter();
+  nf.type = "bandpass"; nf.frequency.value = 1500; nf.Q.value = 1.1;
+  const ng = audioCtx.createGain();
+  ng.gain.setValueAtTime(0.5, t);
+  ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.09);
+  n.connect(nf).connect(ng).connect(masterGain);
+  n.start(t); n.stop(t + 0.1);
+}
+
+/* spoken word via the browser's built-in voices.
+   Some voices are old & robotic (Microsoft Zira/David, Linux espeak),
+   others are modern neural voices that sound human (Microsoft "Aria
+   Natural", Google US English, Apple Samantha). We score the available
+   voices and pick the most natural one. */
+let chosenVoice = null;
+function pickVoice() {
+  if (!("speechSynthesis" in window)) return;
+  const vs = speechSynthesis.getVoices();
+  if (!vs.length) return;
+
+  const score = v => {
+    const name = (v.name || "").toLowerCase();
+    const lang = v.lang || "";
+    if (!/^en/i.test(lang)) return -1000;           // English only
+    let s = 0;
+    if (/natural|neural|online|enhanced|premium|wavenet|studio/.test(name)) s += 60;
+    if (/aria|jenny|guy|ana|michelle|davis|jane|nancy|sara|emma/.test(name))   s += 40;
+    if (/^google /.test(name))                                                  s += 35;
+    if (/samantha|karen|moira|tessa|allison|ava|susan|serena|kate/.test(name)) s += 25;
+    if (/female/.test(name))                                                    s += 10;
+    if (/espeak|robot|fred|albert/.test(name))                                  s -= 80;
+    if (/zira|david|mark|hazel/.test(name))                                     s -= 20;
+    if (/en[-_]US/i.test(lang))                                                  s += 3;
+    if (v.localService === false)                                                s += 5;  // cloud neural voices
+    return s;
+  };
+
+  let best = null, bestScore = -Infinity;
+  for (const v of vs) {
+    const s = score(v);
+    if (s > bestScore) { bestScore = s; best = v; }
+  }
+  chosenVoice = best || vs[0];
+}
+if ("speechSynthesis" in window) {
+  pickVoice();
+  speechSynthesis.onvoiceschanged = pickVoice;
+}
+function speak(text) {
+  if (muted || !("speechSynthesis" in window)) return;
+  const synth = window.speechSynthesis;
+
+  const utter = () => {
+    const u = new SpeechSynthesisUtterance(text);
+    // Natural cadence: a touch slower than normal, neutral pitch
+    // (high pitch + robotic engine = chipmunk sound).
+    u.rate = 0.92; u.pitch = 1.0; u.volume = 1;
+    if (chosenVoice) {
+      u.voice = chosenVoice;
+      u.lang  = chosenVoice.lang;
+    }
+    synth.speak(u);
+  };
+
+  // Chrome has a known bug: calling speak() right after cancel() can
+  // silently drop the new utterance. Cancel only when needed, and
+  // give the engine a beat to recover before queuing the next one.
+  if (synth.speaking || synth.pending) {
+    synth.cancel();
+    setTimeout(utter, 40);
+  } else {
+    utter();
+  }
+}
+
+/* The browser's speech engine is sluggish on its very first call.
+   Speaking a silent utterance once primes it so later words start instantly. */
+let speechWarmed = false;
+function warmUpSpeech() {
+  if (speechWarmed || !("speechSynthesis" in window)) return;
+  speechWarmed = true;
+  const u = new SpeechSynthesisUtterance(" ");
+  u.volume = 0;
+  speechSynthesis.speak(u);
+}
+
+/* ============================================================
+   Visual effects: particle burst + expanding ring
+   ============================================================ */
+function burst(x, y, hue) {
+  for (let i = 0; i < 18; i++) {
+    const p = document.createElement("div");
+    p.className = "particle";
+    const size = 7 + Math.random() * 12;
+    p.style.width = p.style.height = size + "px";
+    p.style.left = (x - size / 2) + "px";
+    p.style.top  = (y - size / 2) + "px";
+    p.style.background = `hsl(${hue + (Math.random() * 70 - 35)}, 90%, 65%)`;
+    document.body.appendChild(p);
+    const ang = Math.random() * Math.PI * 2;
+    const dist = 70 + Math.random() * 130;
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      p.style.transform = `translate(${Math.cos(ang) * dist}px, ${Math.sin(ang) * dist + 50}px) scale(.3)`;
+      p.style.opacity = "0";
+    }));
+    setTimeout(() => p.remove(), 850);
+  }
+}
+function ring(x, y) {
+  const r = document.createElement("div");
+  r.className = "ring";
+  const start = 40;
+  r.style.width = r.style.height = start + "px";
+  r.style.left = (x - start / 2) + "px";
+  r.style.top  = (y - start / 2) + "px";
+  document.body.appendChild(r);
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    r.style.transform = "scale(3.4)";
+    r.style.opacity = "0";
+  }));
+  setTimeout(() => r.remove(), 520);
+}
+
+/* ============================================================
+   Center reveal
+   ============================================================ */
+const reveal = document.getElementById("reveal");
+const rEmoji = reveal.querySelector(".rEmoji");
+const rText  = reveal.querySelector(".rText");
+let revealTimer = null;
+
+function showReveal(letter, item) {
+  rEmoji.textContent = item.emoji;
+  rText.innerHTML =
+    `<span class="rl">${letter}</span> is for <span class="rw">${item.word}</span>`;
+  rEmoji.className = "rEmoji";       // clear any previous animation class
+  reveal.classList.remove("show");
+  void reveal.offsetWidth;            // restart the entrance animations
+  reveal.classList.add("show");
+  // play the object's signature motion on the big reveal (jump, spin, etc.)
+  rEmoji.classList.add("anim-" + (ANIM_FOR[letter] || "wobble"));
+  clearTimeout(revealTimer);
+  revealTimer = setTimeout(() => reveal.classList.remove("show"), 3000);
+}
+reveal.addEventListener("click", () => reveal.classList.remove("show"));
+
+/* ============================================================
+   Main action: grow ➜ pop ➜ reveal ➜ reform
+   ============================================================ */
+function trigger(letter) {
+  letter = letter.toUpperCase();
+  const view = VIEWS[currentView];
+  const item = view.items[letter];
+  if (!item) return;
+
+  initAudio();
+  if (audioCtx.state === "suspended") audioCtx.resume();
+  warmUpSpeech();
+
+  const el = view.container.querySelector(`[data-letter="${letter}"]`);
+  if (!el || el.dataset.busy === "1") return;   // already animating
+  el.dataset.busy = "1";
+
+  // Animate the object inside (frog jumps, pizza spins, etc.)
+  const emoji = el.querySelector(".emoji");
+  const anim  = (view.anims[letter]) || "wobble";
+  const animClass = "anim-" + anim;
+  emoji.classList.remove(animClass);
+  void emoji.offsetWidth;                 // restart animation if same letter replays
+  emoji.classList.add(animClass);
+
+  // 1) GROW
+  el.classList.add("growing");
+  const grow = muted ? null : growSound();
+
+  // Speech engines have ~100-150ms startup latency. Kicking speak() off
+  // *before* the pop makes the audio actually land in sync with the visual.
+  const POP_AT     = 600;
+  const VOICE_LEAD = 140;
+  if (!muted) {
+    setTimeout(() => speak(letter + " is for " + item.word),
+               Math.max(0, POP_AT - VOICE_LEAD));
+  }
+
+  // 2) POP (after the grow finishes)
+  setTimeout(() => {
+    el.classList.remove("growing");
+    el.classList.add("popping");
+    emoji.classList.remove(animClass);
+    if (grow) grow.stop();
+    if (!muted) popSound();
+
+    const r = el.getBoundingClientRect();
+    const cx = r.left + r.width / 2;
+    const cy = r.top + r.height / 2;
+    const hue = parseFloat(el.style.getPropertyValue("--hue")) || 0;
+    burst(cx, cy, hue);
+    ring(cx, cy);
+
+    // 3) REVEAL in the middle of the screen
+    setTimeout(() => showReveal(letter, item), 60);
+
+    // 4) REFORM the bubble/card back into the grid
+    setTimeout(() => {
+      el.classList.remove("popping");
+      el.classList.add("reforming");
+      el.dataset.busy = "";
+      setTimeout(() => el.classList.remove("reforming"), 620);
+    }, 650);
+  }, POP_AT);
+}
+
+/* ============================================================
+   Movements view: pop a bubble, then the person performs the action.
+   ============================================================ */
+/* ===========================================================
+   SVG character with rigged joints — sprite-sheet style poses.
+   Each frame sets joint rotations; we cycle frames at a fixed
+   FPS to actually animate the limbs (the feet really move).
+   =========================================================== */
+const CHAR_SVG = `
+<svg viewBox="0 0 120 160" xmlns="http://www.w3.org/2000/svg">
+  <g data-j="body" transform="translate(60,80)">
+    <!-- legs first, so the torso covers the hip seams -->
+    <g data-j="lHip" transform="translate(-4,18)">
+      <line x1="0" y1="0" x2="0" y2="22" stroke="#3a4a6e" stroke-width="9" stroke-linecap="round"/>
+      <g data-j="lKnee" transform="translate(0,22)">
+        <line x1="0" y1="0" x2="0" y2="22" stroke="#3a4a6e" stroke-width="9" stroke-linecap="round"/>
+        <circle cx="0" cy="24" r="6" fill="#3b2c20"/>
+      </g>
+    </g>
+    <g data-j="rHip" transform="translate(4,18)">
+      <line x1="0" y1="0" x2="0" y2="22" stroke="#3a4a6e" stroke-width="9" stroke-linecap="round"/>
+      <g data-j="rKnee" transform="translate(0,22)">
+        <line x1="0" y1="0" x2="0" y2="22" stroke="#3a4a6e" stroke-width="9" stroke-linecap="round"/>
+        <circle cx="0" cy="24" r="6" fill="#3b2c20"/>
+      </g>
+    </g>
+    <rect x="-13" y="-20" width="26" height="40" rx="11" fill="#5bb7f1"/>
+    <!-- arms after torso so they sit on top of it -->
+    <g data-j="lSh" transform="translate(-10,-18)">
+      <line x1="0" y1="0" x2="0" y2="18" stroke="#5bb7f1" stroke-width="9" stroke-linecap="round"/>
+      <g data-j="lEl" transform="translate(0,18)">
+        <line x1="0" y1="0" x2="0" y2="18" stroke="#ffdda8" stroke-width="9" stroke-linecap="round"/>
+        <circle cx="0" cy="20" r="6" fill="#ffdda8"/>
+      </g>
+    </g>
+    <g data-j="rSh" transform="translate(10,-18)">
+      <line x1="0" y1="0" x2="0" y2="18" stroke="#5bb7f1" stroke-width="9" stroke-linecap="round"/>
+      <g data-j="rEl" transform="translate(0,18)">
+        <line x1="0" y1="0" x2="0" y2="18" stroke="#ffdda8" stroke-width="9" stroke-linecap="round"/>
+        <circle cx="0" cy="20" r="6" fill="#ffdda8"/>
+      </g>
+    </g>
+    <!-- head on top -->
+    <circle cx="0" cy="-32" r="14" fill="#ffdda8"/>
+    <path d="M -14 -36 Q 0 -49 14 -36 Q 8 -42 0 -42 Q -8 -42 -14 -36 Z" fill="#3b2c20"/>
+    <circle cx="-5" cy="-32" r="2.1" fill="#2a2a2a"/>
+    <circle cx="5"  cy="-32" r="2.1" fill="#2a2a2a"/>
+    <path d="M -5 -25 Q 0 -21 5 -25" stroke="#2a2a2a" stroke-width="2" fill="none" stroke-linecap="round"/>
+  </g>
+</svg>
+`;
+
+/* Anchor point (translate) for every joint group, in SVG units. */
+const JOINTS = {
+  body:  { x: 60,  y: 80  },
+  lSh:   { x: -10, y: -18 },
+  rSh:   { x: 10,  y: -18 },
+  lEl:   { x: 0,   y: 18  },
+  rEl:   { x: 0,   y: 18  },
+  lHip:  { x: -4,  y: 18  },
+  rHip:  { x: 4,   y: 18  },
+  lKnee: { x: 0,   y: 22  },
+  rKnee: { x: 0,   y: 22  }
+};
+const JOINT_KEYS = ["lSh","rSh","lEl","rEl","lHip","rHip","lKnee","rKnee"];
+
+const NEUTRAL = {};
+let joints = null;
+let spriteTimer = null;
+let actionTimer = null;
+
+const num = (v, d = 0) => (v == null ? d : v);
+
+function initCharacter() {
+  personEl.innerHTML = CHAR_SVG;
+  joints = { body: personEl.querySelector('[data-j="body"]') };
+  for (const k of JOINT_KEYS) {
+    joints[k] = personEl.querySelector(`[data-j="${k}"]`);
+  }
+  setPose(NEUTRAL);
+}
+
+function setPose(p) {
+  if (!joints) return;
+  joints.body.setAttribute("transform",
+    `translate(${JOINTS.body.x + num(p.dx)},${JOINTS.body.y + num(p.dy)}) rotate(${num(p.body)})`);
+  for (const k of JOINT_KEYS) {
+    joints[k].setAttribute("transform",
+      `translate(${JOINTS[k].x},${JOINTS[k].y}) rotate(${num(p[k])})`);
+  }
+}
+
+function playSprite(name) {
+  const seq = POSES[name];
+  if (!seq || !seq.length) return;
+  let i = 0;
+  setPose(seq[0]);
+  if (spriteTimer) clearInterval(spriteTimer);
+  const fps = FPS[name] || 6;
+  spriteTimer = setInterval(() => {
+    i = (i + 1) % seq.length;
+    setPose(seq[i]);
+  }, 1000 / fps);
+}
+
+function stopSprite() {
+  if (spriteTimer) { clearInterval(spriteTimer); spriteTimer = null; }
+  setPose(NEUTRAL);
+}
+
+/* ---- Per-movement key-pose sequences (joint rotations in degrees) ---- */
+const POSES = {
+  walk: [
+    {},
+    { lHip: -22, lKnee: 70, rHip: 6,  lSh: 16, rSh: -16, dy: -4 },
+    {},
+    { rHip: 22,  rKnee: 70, lHip: -6, lSh: -16, rSh: 16, dy: -4 }
+  ],
+  run: [
+    { lHip: -32, lKnee: 90, rHip: 14, rKnee: 5,  lSh: 32, rSh: -32, body: -5, dy: -12 },
+    { lSh: 12, rSh: -12, body: -5, dy: -3 },
+    { rHip: -32, rKnee: 90, lHip: 14, lKnee: 5,  lSh: -32, rSh: 32, body: -5, dy: -12 },
+    { lSh: -12, rSh: 12, body: -5, dy: -3 }
+  ],
+  leap: [
+    {},
+    { lHip: -10, rHip: 10, lKnee: 60, rKnee: 60, lSh: 22,  rSh: -22, body: 6,  dy: 15 },
+    { lKnee: -3, rKnee: -3,             lSh: -150, rSh: 150, body: -3, dy: -22 },
+    { lHip: -22, rHip: 22, lKnee: 100, rKnee: 100, lSh: -90, rSh: 90,             dy: -58 },
+    { lHip: -10, rHip: 10, lKnee: 55,  rKnee: 55,  lSh: -25, rSh: 25,             dy: 10 }
+  ],
+  clap: [
+    { lSh: 35, rSh: -35, lEl: -20, rEl: 20 },                /* hands apart */
+    { lSh: 92, rSh: -92, lEl: -116, rEl: 116 }               /* hands meet at chest */
+  ],
+  swim: [
+    { body: 22, lSh: -150, rSh: 30,  lEl: -10, rEl: 10,  lHip: 4,  rHip: -4, dy: 8 },
+    { body: 22, lSh: -60,  rSh: 90,  lEl: 0,   rEl: 0,                          dy: 8 },
+    { body: 22, lSh: 30,   rSh: -150, lEl: 10, rEl: -10, lHip: -4, rHip: 4,  dy: 8 },
+    { body: 22, lSh: 90,   rSh: -60,  lEl: 0,  rEl: 0,                          dy: 8 }
+  ],
+  dance: [
+    { body: 8,  lSh: -30,  rSh: -110, lEl: 25, rEl: -10, lHip: 8,  rHip: 2,  dy: -2 },
+    { body: 0,  lSh: -150, rSh: 150,  lEl: 0,  rEl: 0,                         dy: -6 },
+    { body: -8, lSh: 110,  rSh: 30,   lEl: 10, rEl: -25, lHip: -2, rHip: -8, dy: -2 },
+    { body: 0,  lSh: -150, rSh: 150,  lEl: 0,  rEl: 0,                         dy: -6 }
+  ],
+  bike: [
+    { body: -14, dy: 18, lHip: -55, lKnee: 95, rHip: 35,  rKnee: 25, lSh: 50, rSh: -50, lEl: -28, rEl: 28 },
+    { body: -14, dy: 18, lHip: 10,  lKnee: 90, rHip: -10, rKnee: 90, lSh: 50, rSh: -50, lEl: -28, rEl: 28 },
+    { body: -14, dy: 18, lHip: 35,  lKnee: 25, rHip: -55, rKnee: 95, lSh: 50, rSh: -50, lEl: -28, rEl: 28 },
+    { body: -14, dy: 18, lHip: -10, lKnee: 90, rHip: 10,  rKnee: 90, lSh: 50, rSh: -50, lEl: -28, rEl: 28 }
+  ],
+  lift: [
+    { lSh: -165, rSh: 165, lEl: 0, rEl: 0 },                                                       /* arms up */
+    { lHip: -14, rHip: 14, lKnee: 65, rKnee: 65, lSh: -95,  rSh: 95,  lEl: 0, rEl: 0, dy: 18 },    /* deep squat */
+    { lHip: -6,  rHip: 6,  lKnee: 28, rKnee: 28, lSh: -130, rSh: 130, lEl: 0, rEl: 0, dy: 4 },     /* press up */
+    { lSh: -165, rSh: 165, lEl: 0, rEl: 0, dy: -2 }                                                 /* lockout */
+  ],
+  climb: [
+    { lSh: -170, rSh: 90,   lEl: 0,   rEl: -30, lHip: -10, rHip: 8,  rKnee: 32, dy: -4 },
+    { lSh: -135, rSh: 135,  lEl: 10,  rEl: -10, lHip: -4,  rHip: 4,                  dy: 0 },
+    { lSh: 90,   rSh: -170, lEl: 30,  rEl: 0,   lHip: 8,   rHip: -10, lKnee: 32, dy: -4 },
+    { lSh: 135,  rSh: -135, lEl: -10, rEl: 10,                                       dy: 0 }
+  ],
+  meditate: [
+    { dy: 22, lHip: -60, rHip: 60, lKnee: 95, rKnee: 95, lSh: 30, rSh: -30, lEl: 55, rEl: -55 },
+    { dy: 23, lHip: -60, rHip: 60, lKnee: 95, rKnee: 95, lSh: 30, rSh: -30, lEl: 55, rEl: -55 }
+  ]
+};
+
+/* frames-per-second per action (clap is fast, meditate is calm) */
+const FPS = {
+  walk: 5, run: 9, leap: 4, clap: 6, swim: 4,
+  dance: 4, bike: 9, lift: 2.5, climb: 3, meditate: 0.5
+};
+
+function doAction(move) {
+  /* Routes through `window.*` so the 3D character module can transparently
+     replace these once its model has finished loading. */
+  window.playSprite(move.anim);
+  clearTimeout(actionTimer);
+  actionTimer = setTimeout(window.stopSprite, 2800);
+}
+
+/* Default character = the SVG one. The 3D module below will swap these
+   to mocap-driven versions once the 3D model has loaded. */
+window.playSprite = playSprite;
+window.stopSprite = stopSprite;
+window.__svgStopSprite = stopSprite;   // used by 3D module to halt SVG cleanup
+
+initCharacter();
+
+function triggerMove(id) {
+  const move = MOVES.find(m => m.id === id);
+  if (!move) return;
+
+  initAudio();
+  if (audioCtx.state === "suspended") audioCtx.resume();
+  warmUpSpeech();
+
+  const bubble = movesGrid.querySelector(`.move-bubble[data-id="${id}"]`);
+  if (!bubble || bubble.dataset.busy === "1") return;
+  bubble.dataset.busy = "1";
+
+  // little wiggle of the icon inside the bubble while it grows
+  const emoji = bubble.querySelector(".emoji");
+  const animClass = "anim-" + move.anim;
+  emoji.classList.remove(animClass);
+  void emoji.offsetWidth;
+  emoji.classList.add(animClass);
+
+  bubble.classList.add("growing");
+  const grow = muted ? null : growSound();
+
+  const POP_AT     = 600;
+  const VOICE_LEAD = 140;
+  if (!muted) {
+    setTimeout(() => speak("I am " + move.speak + "!"),
+               Math.max(0, POP_AT - VOICE_LEAD));
+  }
+
+  setTimeout(() => {
+    bubble.classList.remove("growing");
+    bubble.classList.add("popping");
+    emoji.classList.remove(animClass);
+    if (grow) grow.stop();
+    if (!muted) popSound();
+
+    const r = bubble.getBoundingClientRect();
+    const cx = r.left + r.width / 2;
+    const cy = r.top + r.height / 2;
+    const hue = parseFloat(bubble.style.getPropertyValue("--hue")) || 0;
+    burst(cx, cy, hue);
+    ring(cx, cy);
+
+    doAction(move);   // the person performs the movement in the middle
+
+    setTimeout(() => {
+      bubble.classList.remove("popping");
+      bubble.classList.add("reforming");
+      bubble.dataset.busy = "";
+      setTimeout(() => bubble.classList.remove("reforming"), 620);
+    }, 650);
+  }, POP_AT);
+}
+
+/* ============================================================
+   Input: keyboard
+   ============================================================ */
+window.addEventListener("keydown", (e) => {
+  if (e.repeat) return;                       // ignore key being held down
+  const k = e.key;
+  if (!k || k.length !== 1) return;
+  const view = VIEWS[currentView];
+  if (view.kind === "letters" && /[a-zA-Z]/.test(k)) {
+    trigger(k);
+  } else if (view.kind === "moves") {
+    // number keys 1..9, 0  → first ten movements
+    const idx = "1234567890".indexOf(k);
+    if (idx >= 0 && idx < MOVES.length) triggerMove(MOVES[idx].id);
+  }
+});
+
+/* ============================================================
+   Mute toggle
+   ============================================================ */
+document.getElementById("muteBtn").addEventListener("click", (e) => {
+  muted = !muted;
+  e.currentTarget.textContent = muted ? "🔇" : "🔊";
+  if (muted && "speechSynthesis" in window) speechSynthesis.cancel();
+});
+</script>
+
+<!-- ============================================================
+     3D character (Three.js + mocap-rigged glTF).
+     Loads a pre-rigged humanoid robot with motion-capture animation
+     clips for Walking / Running / Jump / Dance / Sitting / Wave /
+     Punch / ThumbsUp. When the model finishes loading, the SVG
+     character is replaced by a real-time 3D canvas; if it fails to
+     load (offline, network, etc.) the SVG character keeps working.
+     ============================================================ -->
+<script type="module">
+import * as THREE from "three";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+
+/* Pre-rigged mocap character from the official three.js example assets. */
+const MODEL_URL = "https://threejs.org/examples/models/gltf/RobotExpressive/RobotExpressive.glb";
+
+/* Map our 10 movements to this model's available animation clips.
+   Some moves (swim, bike, climb, lift) don't have an exact match, so
+   we pick the closest gesture from the available set. */
+const MOVE_TO_CLIP = {
+  walk:     "Walking",
+  run:      "Running",
+  leap:     "Jump",
+  clap:     "Wave",
+  swim:     "WalkJump",
+  dance:    "Dance",
+  bike:     "Walking",
+  lift:     "Punch",
+  climb:    "ThumbsUp",
+  meditate: "Sitting"
+};
+
+const container = document.getElementById("person");
+
+const scene  = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(34, 1, 0.1, 1000);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+/* These get set once the model has loaded and we know its real dimensions. */
+let modelSize = null;
+let modelMidY = 1;
+
+function frameCamera() {
+  /* Fit the character to the canvas based on its actual bounding box. */
+  if (!modelSize) {
+    camera.position.set(0, 1, 5);
+    camera.lookAt(0, 1, 0);
+    return;
+  }
+  const fovRad = camera.fov * Math.PI / 180;
+  /* Allow generous headroom so arms can swing without clipping. */
+  const aspect = camera.aspect || 1;
+  const fitVertical   = (modelSize.y * 1.30) / (2 * Math.tan(fovRad / 2));
+  const fitHorizontal = (modelSize.x * 1.60) / (2 * Math.tan(fovRad / 2) * aspect);
+  const distance = Math.max(fitVertical, fitHorizontal, 3);
+  camera.position.set(0, modelMidY, distance);
+  camera.lookAt(0, modelMidY, 0);
+}
+
+function resize() {
+  const r = container.getBoundingClientRect();
+  if (!r.width || !r.height) return;
+  renderer.setSize(r.width, r.height, false);
+  camera.aspect = r.width / r.height;
+  frameCamera();
+  camera.updateProjectionMatrix();
+}
+new ResizeObserver(resize).observe(container);
+
+const hemi = new THREE.HemisphereLight(0xffffff, 0x666688, 1.35);
+scene.add(hemi);
+const dir = new THREE.DirectionalLight(0xffffff, 1.7);
+dir.position.set(2.5, 5, 3);
+scene.add(dir);
+const rim = new THREE.DirectionalLight(0xffd4ff, 0.5);
+rim.position.set(-3, 3, -2);
+scene.add(rim);
+
+let mixer = null;
+let clips = {};
+let currentAction = null;
+
+new GLTFLoader().load(
+  MODEL_URL,
+  (gltf) => {
+    const model = gltf.scene;
+    model.rotation.y = Math.PI;          // face the camera
+    model.traverse(o => { if (o.isMesh) { o.castShadow = true; } });
+    scene.add(model);
+    model.updateMatrixWorld(true);
+
+    /* Step 1: normalize to a known height. The source model's units
+       vary (this robot is large), so we scale it to ~2.2 world units
+       tall before measuring anything for the camera. */
+    const TARGET_HEIGHT = 2.2;
+    const rawBox  = new THREE.Box3().setFromObject(model);
+    const rawSize = rawBox.getSize(new THREE.Vector3());
+    if (rawSize.y > 0.001) {
+      model.scale.setScalar(TARGET_HEIGHT / rawSize.y);
+      model.updateMatrixWorld(true);
+    }
+
+    /* Step 2: re-center horizontally and plant the feet at y=0. */
+    const box    = new THREE.Box3().setFromObject(model);
+    const center = box.getCenter(new THREE.Vector3());
+    modelSize    = box.getSize(new THREE.Vector3());
+    modelMidY    = modelSize.y * 0.5;
+    model.position.x -= center.x;
+    model.position.z -= center.z;
+    model.position.y -= box.min.y;
+    model.updateMatrixWorld(true);
+
+    mixer = new THREE.AnimationMixer(model);
+    for (const clip of gltf.animations) {
+      clips[clip.name] = mixer.clipAction(clip);
+    }
+
+    // Stop the SVG character's timer & swap the DOM for our 3D canvas
+    if (window.__svgStopSprite) window.__svgStopSprite();
+    container.innerHTML = "";
+    container.appendChild(renderer.domElement);
+    resize();          // sizes the canvas AND fits the camera to the model
+    console.log("[3D] model loaded — size:", modelSize, "camera:", camera.position);
+
+    if (clips["Idle"]) {
+      clips["Idle"].play();
+      currentAction = clips["Idle"];
+    }
+
+    // Hand over the global animation controls to the 3D character
+    window.playSprite = play3D;
+    window.stopSprite = stop3D;
+
+    const clock = new THREE.Clock();
+    (function tick() {
+      requestAnimationFrame(tick);
+      if (mixer) mixer.update(clock.getDelta());
+      renderer.render(scene, camera);
+    })();
+  },
+  undefined,
+  (err) => {
+    console.warn("[3D] character failed to load — keeping the SVG fallback.", err);
+  }
+);
+
+function crossFade(next, dur = 0.25) {
+  if (!next || currentAction === next) return;
+  next.reset();
+  next.setEffectiveTimeScale(1);
+  next.setEffectiveWeight(1);
+  if (currentAction) next.crossFadeFrom(currentAction, dur, false);
+  next.play();
+  currentAction = next;
+}
+
+function play3D(name) {
+  const clipName = MOVE_TO_CLIP[name];
+  const next     = clips[clipName];
+  if (next) crossFade(next);
+}
+
+function stop3D() {
+  if (clips["Idle"]) crossFade(clips["Idle"]);
+}
+</script>
+
+</body>
+</html>
